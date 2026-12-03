@@ -1,9 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import * as SecureStore from './storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { api, loadToken, saveToken, setLogoutHandler } from './api';
-import { C } from './theme';
+import { C, F } from './theme';
 
 /* ---------------- Auth ---------------- */
 const AuthCtx = createContext(null);
@@ -67,13 +70,17 @@ export function UiProvider({ children }) {
   const [toast, setToast] = useState(null);
   const resolver = useRef(null);
   const fade = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
+  const native = Platform.OS !== 'web';
 
   const showToast = (msg, kind = 'ok') => {
     setToast({ msg, kind });
+    if (native) Haptics.notificationAsync(kind === 'bad' ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Success).catch(() => {});
+    fade.setValue(0);
     Animated.sequence([
-      Animated.timing(fade, { toValue: 1, duration: 180, useNativeDriver: true }),
-      Animated.delay(2600),
-      Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }),
+      Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }),
+      Animated.delay(2400),
+      Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: native }),
     ]).start(() => setToast(null));
   };
 
@@ -85,29 +92,31 @@ export function UiProvider({ children }) {
   };
   const close = (v) => { setReq(null); resolver.current?.(v); resolver.current = null; };
   const press = (k) => {
-    const next = k === '⌫' ? pin.slice(0, -1) : (pin + k).slice(0, 4);
+    if (native) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const next = k === 'del' ? pin.slice(0, -1) : (pin + k).slice(0, 4);
     setPin(next);
-    if (next.length === 4) setTimeout(() => close(next), 120);
+    if (next.length === 4) setTimeout(() => close(next), 140);
   };
 
   return (
     <UiCtx.Provider value={{ askPin, toast: showToast }}>
       {children}
-      <Modal visible={!!req} transparent animationType="slide" onRequestClose={() => close(null)}>
+      <Modal visible={!!req} transparent animationType="slide" onRequestClose={() => close(null)} statusBarTranslucent>
         <Pressable style={s.back} onPress={() => close(null)} />
-        <View style={s.sheet}>
+        <View style={[s.sheet, { paddingBottom: 20 + insets.bottom }]}>
           <View style={s.grab} />
-          <Text style={s.lock}>🔒</Text>
+          <View style={s.lockI}><Ionicons name="lock-closed" size={24} color={C.navy} /></View>
           <Text style={s.title}>{req?.title || 'Enter your passcode'}</Text>
           {!!req?.subtitle && <Text style={s.sub}>{req.subtitle}</Text>}
           <Dots n={pin.length} />
           <Keypad onPress={press} />
-          <Pressable onPress={() => close(null)}><Text style={s.cancel}>Cancel</Text></Pressable>
+          <Pressable onPress={() => close(null)} hitSlop={10}><Text style={s.cancel}>Cancel</Text></Pressable>
         </View>
       </Modal>
       {toast && (
-        <Animated.View pointerEvents="none" style={[s.toast, toast.kind === 'bad' && { backgroundColor: C.bad }, { opacity: fade }]}>
-          <Text style={s.toastTxt}>{toast.msg}</Text>
+        <Animated.View pointerEvents="none" style={[s.toast, { bottom: 100 + insets.bottom, opacity: fade, transform: [{ translateY: fade.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }, toast.kind === 'bad' && { backgroundColor: C.bad }]}>
+          <Ionicons name={toast.kind === 'bad' ? 'alert-circle' : 'checkmark-circle'} size={18} color={toast.kind === 'bad' ? '#fff' : C.gold} />
+          <Text style={s.toastTxt} numberOfLines={2}>{toast.msg}</Text>
         </Animated.View>
       )}
     </UiCtx.Provider>
@@ -118,39 +127,52 @@ export const useUi = () => useContext(UiCtx);
 export function Dots({ n, dark }) {
   return (
     <View style={s.dots}>
-      {[0, 1, 2, 3].map((i) => <View key={i} style={[s.dot, dark && { borderColor: '#fff' }, i < n && { backgroundColor: dark ? '#fff' : C.navy }]} />)}
-    </View>
-  );
-}
-
-export function Keypad({ onPress, dark, extra }) {
-  // extra: optional { label, onPress } shown bottom-left (e.g. Face ID button)
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', extra ? extra.label : '', '0', '⌫'];
-  return (
-    <View style={s.pad}>
-      {keys.map((k, i) => (
-        <Pressable key={i} disabled={!k} onPress={() => (i === 9 ? extra.onPress() : onPress(k))}
-          style={({ pressed }) => [s.key, dark && { backgroundColor: 'rgba(255,255,255,.08)' }, !k && { opacity: 0 }, pressed && { opacity: 0.6 }]}>
-          <Text style={[s.keyTxt, dark && { color: '#fff' }, i === 9 && { fontSize: 22 }]}>{k}</Text>
-        </Pressable>
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={[s.dot, dark && { borderColor: 'rgba(255,255,255,.5)' }, i < n && { backgroundColor: dark ? C.gold : C.navy, borderColor: dark ? C.gold : C.navy, transform: [{ scale: 1.1 }] }]} />
       ))}
     </View>
   );
 }
 
+/** Numeric keypad. extra: optional { icon, onPress } in the bottom-left slot (e.g. fingerprint). */
+export function Keypad({ onPress, dark, extra }) {
+  const { width } = useWindowDimensions();
+  const gap = 20;
+  const key = Math.floor(Math.min(76, (width - 48 - gap * 2) / 3));
+  const padW = key * 3 + gap * 2;
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'extra', '0', 'del'];
+  return (
+    <View style={[s.pad, { width: padW }]}>
+      {keys.map((k) => {
+        const empty = k === 'extra' && !extra;
+        return (
+          <Pressable key={k} disabled={empty} accessibilityLabel={k === 'del' ? 'Delete' : k === 'extra' ? 'Use biometrics' : k}
+            onPress={() => (k === 'extra' ? extra.onPress() : onPress(k))}
+            style={({ pressed }) => [s.key, { width: key, height: key, borderRadius: key / 2 }, (k === 'del' || k === 'extra') && { backgroundColor: 'transparent' },
+              dark && k !== 'del' && k !== 'extra' && { backgroundColor: 'rgba(255,255,255,.08)' }, empty && { opacity: 0 }, pressed && { opacity: 0.55, transform: [{ scale: 0.94 }] }]}>
+            {k === 'del' ? <Ionicons name="backspace-outline" size={26} color={dark ? '#fff' : C.ink} />
+              : k === 'extra' ? (extra ? <Ionicons name={extra.icon || 'finger-print'} size={30} color={dark ? C.gold : C.navy} /> : null)
+              : <Text style={[s.keyTxt, { fontSize: key * 0.36 }, dark && { color: '#fff' }]}>{k}</Text>}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
-  back: { flex: 1, backgroundColor: 'rgba(11,21,48,.45)' },
-  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, paddingBottom: 36, alignItems: 'center' },
-  grab: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, marginBottom: 14 },
-  lock: { fontSize: 28 },
-  title: { fontSize: 19, fontWeight: '800', color: C.ink, marginTop: 8, textAlign: 'center' },
-  sub: { color: C.muted, marginTop: 4, textAlign: 'center' },
-  dots: { flexDirection: 'row', gap: 16, marginVertical: 22 },
-  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: C.navy },
-  pad: { flexDirection: 'row', flexWrap: 'wrap', width: 300, justifyContent: 'space-between', rowGap: 12 },
-  key: { width: 92, height: 60, borderRadius: 18, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
-  keyTxt: { fontSize: 24, fontWeight: '700', color: C.ink },
-  cancel: { color: C.sky, fontWeight: '700', marginTop: 16, fontSize: 16 },
-  toast: { position: 'absolute', bottom: 100, alignSelf: 'center', backgroundColor: C.navy, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 999 },
-  toastTxt: { color: '#fff', fontWeight: '700' },
+  back: { flex: 1, backgroundColor: 'rgba(11,21,48,.5)' },
+  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 24, paddingTop: 10, alignItems: 'center' },
+  grab: { width: 42, height: 5, borderRadius: 3, backgroundColor: C.line, marginBottom: 16 },
+  lockI: { width: 56, height: 56, borderRadius: 20, backgroundColor: C.goldSoft, alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: F.xb, fontSize: 20, color: C.ink, marginTop: 12, textAlign: 'center' },
+  sub: { fontFamily: F.m, fontSize: 14, color: C.muted, marginTop: 4, textAlign: 'center' },
+  dots: { flexDirection: 'row', gap: 18, marginVertical: 24 },
+  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: C.line },
+  pad: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 14 },
+  key: { backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
+  keyTxt: { fontFamily: F.b, color: C.ink },
+  cancel: { fontFamily: F.b, color: C.sky, marginTop: 18, fontSize: 16 },
+  toast: { position: 'absolute', alignSelf: 'center', maxWidth: '90%', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.navy, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 999, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  toastTxt: { fontFamily: F.b, color: '#fff', fontSize: 14, flexShrink: 1 },
 });

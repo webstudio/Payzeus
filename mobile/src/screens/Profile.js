@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { api, del, post } from '../api';
 import { biometricPinEnabled, biometricsAvailable, disableBiometricPin, enableBiometricPin, useAuth, useUi } from '../context';
-import { C, phoneLocal } from '../theme';
-import { Avatar, Btn, Card, Err, Field, Muted, Screen, Sheet, Toggle } from '../ui';
+import { C, GRAD, phoneLocal } from '../theme';
+import { Avatar, Btn, Card, CodeBoxes, Err, Icon, ListItem, Muted, Pill, Screen, Sheet, T, Toggle } from '../ui';
 
 export default function Profile({ navigation }) {
   const { user, signOut } = useAuth();
@@ -22,62 +23,64 @@ export default function Profile({ navigation }) {
   const toggleBio = async (v) => {
     if (!v) { await disableBiometricPin(); setBioOn(false); return toast('Biometrics turned off'); }
     const pin = await askPin('Enter passcode to enable biometrics'); if (!pin) return;
-    try {
-      await post('/auth/login', { phone: user.phone, pin }); // verify passcode before storing it in the secure enclave
-      await enableBiometricPin(pin); setBioOn(true); toast('Biometrics enabled 👆');
-    } catch (e) { toast(e.message, 'bad'); }
+    try { await post('/auth/login', { phone: user.phone, pin }); await enableBiometricPin(pin); setBioOn(true); toast('Biometrics enabled'); }
+    catch (e) { toast(e.message, 'bad'); }
   };
+  const confirm = (title, body, label, fn) => {
+    if (Platform.OS === 'web') return fn();
+    Alert.alert(title, body, [{ text: 'Cancel', style: 'cancel' }, { text: label, style: 'destructive', onPress: fn }]);
+  };
+  const verified = user.kycStatus === 'verified';
 
   return (
     <Screen>
-      <Card style={s.head}>
-        <Avatar name={user.fullName} size={64} style={{ backgroundColor: C.navy }} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.name}>{user.fullName}</Text>
-          {!!user.businessName && <Muted>{user.businessName}</Muted>}
-          <Muted>{phoneLocal(user.phone)}</Muted>
-          <Text style={[s.badge, user.kycStatus === 'verified' ? { color: C.in } : { color: '#A66B00' }]}>{user.kycStatus === 'verified' ? '✓ Verified' : `KYC: ${user.kycStatus}`}</Text>
+      <LinearGradient colors={GRAD.navy} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.head}>
+        <Avatar name={user.fullName} size={64} style={{ borderWidth: 3, borderColor: 'rgba(255,255,255,.2)' }} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T v="h2" color="#fff" numberOfLines={1}>{user.fullName}</T>
+          {!!user.businessName && <T v="sm" color="#C7D2F0" numberOfLines={1}>{user.businessName}</T>}
+          <T v="sm" color="#9FB0DA">{phoneLocal(user.phone)}</T>
+          <View style={{ marginTop: 8 }}><Pill tone={verified ? 'ok' : 'warn'} icon={verified ? 'shield-checkmark' : 'time'} text={verified ? 'Verified' : `KYC ${user.kycStatus}`} /></View>
         </View>
-      </Card>
-      {user.kycStatus !== 'verified' && <Btn kind="gold" title="Verify identity" onPress={() => navigation.navigate('Kyc')} style={{ marginBottom: 14 }} />}
+      </LinearGradient>
+      {!verified && <Btn kind="gold" icon="id-card" title="Verify identity" onPress={() => navigation.navigate('Kyc')} style={{ marginBottom: 14 }} />}
 
-      <Card>
-        <Text style={s.h}>Security</Text>
-        {bioOk && <Toggle title="Fingerprint / Face ID" sub="Unlock the app and approve payments" value={bioOn} onChange={toggleBio} />}
-        <Pressable style={s.row} onPress={() => setSheet(true)}><Text style={s.rowT}>Change passcode</Text><Text style={s.chev}>›</Text></Pressable>
-        <Muted style={{ fontSize: 12, marginTop: 10 }}>⚠ PayZeus will never ask for your passcode, OTP or card PIN by phone, SMS or WhatsApp.</Muted>
+      <T v="xs" color={C.faint} style={s.label}>SECURITY</T>
+      <Card style={{ paddingVertical: 4 }}>
+        {bioOk && <Toggle icon="finger-print" title="Fingerprint / Face ID" sub="Unlock and approve payments" value={bioOn} onChange={toggleBio} />}
+        <ListItem icon="keypad" title="Change passcode" onPress={() => setSheet(true)} />
+        <ListItem icon="shield-checkmark" iconColor={C.in} iconBg={C.greenSoft} title="Stay safe" sub="We never ask for your passcode, OTP or card PIN." last />
       </Card>
 
-      <Card>
-        <Text style={s.h}>Saved accounts</Text>
-        {!benes.length && <Muted>Accounts you save while sending appear here.</Muted>}
-        {benes.map((b) => (
-          <View key={b.id} style={s.row}>
-            <View style={{ flex: 1 }}><Text style={s.rowT}>{b.name}</Text><Muted style={{ fontSize: 12 }}>{b.kind === 'bank' ? `${b.bank_code} • ${b.iban}` : phoneLocal(b.phone)}</Muted></View>
-            <Pressable onPress={async () => { await del(`/beneficiaries/${b.id}`); setBenes(benes.filter((x) => x.id !== b.id)); }}><Text style={{ color: C.bad, fontWeight: '700' }}>Remove</Text></Pressable>
-          </View>
+      <T v="xs" color={C.faint} style={s.label}>SAVED ACCOUNTS</T>
+      <Card style={{ paddingVertical: benes.length ? 4 : 16 }}>
+        {!benes.length && <Muted>Accounts you save while sending money appear here.</Muted>}
+        {benes.map((b, i) => (
+          <ListItem key={b.id} avatar={b.name} title={b.name} sub={b.kind === 'bank' ? `${b.bank_code} • ${b.iban}` : phoneLocal(b.phone)} last={i === benes.length - 1}
+            right={<Icon name="trash-outline" size={20} color={C.bad} onPress={async () => { await del(`/beneficiaries/${b.id}`); setBenes(benes.filter((x) => x.id !== b.id)); toast('Removed'); }} />} />
         ))}
       </Card>
 
-      <Card>
-        <Text style={s.h}>Help</Text>
-        <Pressable style={s.row} onPress={() => Linking.openURL('tel:+923336004072')}><Text style={s.rowT}>Call support</Text><Text style={s.chev}>›</Text></Pressable>
-        <Pressable style={s.row} onPress={() => Linking.openURL('mailto:info@grouperlogic.com')}><Text style={s.rowT}>Email us</Text><Text style={s.chev}>›</Text></Pressable>
+      <T v="xs" color={C.faint} style={s.label}>HELP</T>
+      <Card style={{ paddingVertical: 4 }}>
+        <ListItem icon="call" iconColor={C.sky} iconBg={C.skySoft} title="Call support" sub="+92 333 6004072" onPress={() => Linking.openURL('tel:+923336004072')} />
+        <ListItem icon="mail" iconColor={C.sky} iconBg={C.skySoft} title="Email us" sub="info@grouperlogic.com" onPress={() => Linking.openURL('mailto:info@grouperlogic.com')} last />
       </Card>
 
       {typeof global.PayZeusDemoReset === 'function' && (
-        <Btn kind="ghost" title="Reset demo data" style={{ marginBottom: 10 }} onPress={() => Alert.alert('Reset demo data?', 'All demo accounts and transactions go back to the start.', [
-          { text: 'Cancel' }, { text: 'Reset', style: 'destructive', onPress: async () => { await global.PayZeusDemoReset(); await signOut(); } },
-        ])} />
+        <Btn kind="ghost" icon="refresh" title="Reset demo data" style={{ marginBottom: 10 }}
+          onPress={() => confirm('Reset demo data?', 'All demo accounts and transactions go back to the start.', 'Reset', async () => { await global.PayZeusDemoReset(); await signOut(); })} />
       )}
-      <Btn kind="danger" title="Sign out" onPress={signOut} />
-      <Muted style={{ textAlign: 'center', fontSize: 12, marginTop: 16 }}>PayZeus v1.0 · Developed by Grouper Logic</Muted>
+      <Btn kind="danger" icon="log-out-outline" title="Sign out" onPress={signOut} />
+      <Muted style={{ textAlign: 'center', marginTop: 16 }}>PayZeus v1.0 · Developed by Grouper Logic</Muted>
 
       <Sheet visible={sheet} onClose={() => setSheet(false)} title="Change passcode">
-        <Field label="Current passcode" secureTextEntry keyboardType="number-pad" maxLength={4} value={pins.currentPin} onChangeText={(v) => setPins({ ...pins, currentPin: v })} />
-        <Field label="New passcode" secureTextEntry keyboardType="number-pad" maxLength={4} value={pins.newPin} onChangeText={(v) => setPins({ ...pins, newPin: v })} />
+        <T v="smB" color={C.ink2} style={{ marginBottom: 10 }}>Current passcode</T>
+        <CodeBoxes value={pins.currentPin} onChange={(v) => setPins({ ...pins, currentPin: v })} autoFocus />
+        <T v="smB" color={C.ink2} style={{ marginBottom: 10 }}>New passcode</T>
+        <CodeBoxes value={pins.newPin} onChange={(v) => setPins({ ...pins, newPin: v })} />
         <Err>{err}</Err>
-        <Btn title="Save" disabled={pins.currentPin.length < 4 || pins.newPin.length < 4} onPress={async () => {
+        <Btn title="Save passcode" disabled={pins.currentPin.length < 4 || pins.newPin.length < 4} onPress={async () => {
           setErr('');
           try { await post('/auth/change-pin', pins); if (bioOn) await enableBiometricPin(pins.newPin); toast('Passcode changed'); setSheet(false); setPins({ currentPin: '', newPin: '' }); } catch (e) { setErr(e.message); }
         }} />
@@ -87,11 +90,6 @@ export default function Profile({ navigation }) {
 }
 
 const s = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  name: { fontSize: 20, fontWeight: '800', color: C.ink },
-  badge: { fontWeight: '800', fontSize: 12, marginTop: 4 },
-  h: { fontSize: 17, fontWeight: '800', color: C.ink, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.line },
-  rowT: { flex: 1, fontWeight: '700', color: C.ink },
-  chev: { fontSize: 22, color: C.muted },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 16, borderRadius: 26, padding: 20, marginBottom: 14 },
+  label: { letterSpacing: 1, marginBottom: 8, marginTop: 6, marginLeft: 4 },
 });

@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { api, post } from '../api';
 import { useAuth, useUi } from '../context';
-import { C, money } from '../theme';
-import { Avatar, Btn, Card, DL, Err, Field, Muted, Screen, Success } from '../ui';
+import { C, F, money, useR } from '../theme';
+import { Btn, Card, DL, Err, Field, Icon, IconTile, ListItem, Muted, Pill, Screen, Success, T, tap } from '../ui';
 
-const ICON = { Electricity: '⚡', Gas: '🔥', 'Internet & Landline': '🌐', Water: '💧', 'Mobile Postpaid': '📞', Government: '🏛' };
+const CAT = {
+  Electricity: ['flash', '#B7791F', C.goldSoft], Gas: ['flame', '#E5484D', C.redSoft], 'Internet & Landline': ['wifi', C.sky, C.skySoft],
+  Water: ['water', '#0B8AA8', '#E6F6FB'], 'Mobile Postpaid': ['call', '#7C3AED', '#F1EAFE'], Government: ['business', C.in, C.greenSoft],
+};
 
 export default function Bills({ navigation }) {
   const { refresh } = useAuth();
   const { askPin } = useUi();
+  const { width, maxW, pad, small } = useR();
   const [billers, setBillers] = useState([]);
   const [cat, setCat] = useState(null);
   const [biller, setBiller] = useState(null);
@@ -18,67 +22,93 @@ export default function Bills({ navigation }) {
   const [done, setDone] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api('/billers').then((d) => setBillers(d.billers)); }, []);
+  useEffect(() => { api('/billers').then((d) => setBillers(d.billers)).catch(() => {}); }, []);
   const run = async (fn) => { setErr(''); setBusy(true); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const cols = small ? 2 : 3;
+  const tileW = (Math.min(width, maxW) - pad * 2 - (cols - 1) * 12) / cols;
 
   if (done) return <Screen><Success title="Bill paid" amount={money(done.amount)} subtitle={`${done.title}\nRef ${done.reference}`} onDone={() => navigation.goBack()} /></Screen>;
 
-  if (bill) return (
-    <Screen>
-      <Card>
-        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}><Avatar name={ICON[bill.category]} size={50} /><View><Text style={s.t}>{bill.billerName}</Text><Muted>{bill.customerName}</Muted></View></View>
-        <DL rows={[['Consumer no.', bill.consumerNo], ['Month', bill.billingMonth], ['Due date', bill.dueDate], ['After due date', money(bill.lateAmount)], ['Status', bill.status === 'paid' ? '✅ Paid' : 'Unpaid']]} />
-        <Text style={s.amt}>{money(bill.amount)}</Text>
-        <Err>{err}</Err>
-        {bill.status === 'paid' ? <Btn kind="ghost" title="Back" onPress={() => setBill(null)} /> : <Btn title={`Pay ${money(bill.amount)}`} loading={busy} onPress={async () => {
-          const pin = await askPin(`Pay ${money(bill.amount)}`, `${bill.billerName} bill`); if (!pin) return;
-          run(async () => { const d = await post('/bills/pay', { billerId: biller.id, consumerNo: no, pin }); setDone(d.transaction); refresh(); });
-        }} />}
-      </Card>
-    </Screen>
-  );
+  if (bill) {
+    const [ic, fg, bg] = CAT[bill.category] || ['receipt', C.ink, '#EEF0F6'];
+    return (
+      <Screen>
+        <Card>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <IconTile name={ic} color={fg} bg={bg} size={52} />
+            <View style={{ flex: 1 }}><T v="h3">{bill.billerName}</T><Muted>{bill.customerName}</Muted></View>
+            <Pill tone={bill.status === 'paid' ? 'ok' : 'warn'} text={bill.status} />
+          </View>
+          <View style={st.amtBox}>
+            <Muted>Amount due</Muted>
+            <T v="display" numberOfLines={1} adjustsFontSizeToFit>{money(bill.amount)}</T>
+            <Muted>Due {bill.dueDate}</Muted>
+          </View>
+          <DL rows={[['Consumer no.', bill.consumerNo], ['Billing month', bill.billingMonth], ['After due date', money(bill.lateAmount)]]} />
+          <Err>{err}</Err>
+          <View style={{ height: 14 }} />
+          {bill.status === 'paid' ? <Btn kind="ghost" title="Back" onPress={() => setBill(null)} /> : <Btn title={`Pay ${money(bill.amount)}`} icon="lock-closed" loading={busy} onPress={async () => {
+            const pin = await askPin(`Pay ${money(bill.amount)}`, `${bill.billerName} bill`); if (!pin) return;
+            run(async () => { const d = await post('/bills/pay', { billerId: biller.id, consumerNo: no, pin }); setDone(d.transaction); refresh(); });
+          }} />}
+        </Card>
+      </Screen>
+    );
+  }
 
-  if (biller) return (
-    <Screen>
-      <Card>
-        <Text style={s.t}>{biller.name}</Text>
-        <Field label="Consumer / reference number" hint="Printed at the top of your bill" keyboardType="number-pad" value={no} onChangeText={setNo} autoFocus />
-        <Err>{err}</Err>
-        <Btn title="Fetch bill" loading={busy} disabled={no.length < 6} onPress={() => run(async () => setBill((await post('/bills/fetch', { billerId: biller.id, consumerNo: no })).bill))} />
-        <Pressable onPress={() => { setBiller(null); setErr(''); }}><Text style={s.link}>← {cat}</Text></Pressable>
-      </Card>
-    </Screen>
-  );
+  if (biller) {
+    const [ic, fg, bg] = CAT[biller.category] || ['receipt', C.ink, '#EEF0F6'];
+    return (
+      <Screen>
+        <Card>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', marginBottom: 18 }}>
+            <IconTile name={ic} color={fg} bg={bg} size={48} />
+            <View><T v="h3">{biller.name}</T><Muted>{biller.category}</Muted></View>
+          </View>
+          <Field label="Consumer / reference number" icon="barcode-outline" hint="Printed at the top of your paper bill" keyboardType="number-pad" value={no} onChangeText={setNo} autoFocus />
+          <Err>{err}</Err>
+          <Btn title="Fetch bill" iconRight="arrow-forward" loading={busy} disabled={no.length < 6} onPress={() => run(async () => setBill((await post('/bills/fetch', { billerId: biller.id, consumerNo: no })).bill))} />
+          <Pressable onPress={() => { setBiller(null); setErr(''); }} style={{ padding: 12 }}><T v="bodyB" color={C.muted} center>Choose another company</T></Pressable>
+        </Card>
+      </Screen>
+    );
+  }
 
-  if (cat) return (
-    <Screen>
-      <Card>
-        <Text style={s.t}>{cat}</Text>
-        {billers.filter((b) => b.category === cat).map((b) => (
-          <Pressable key={b.id} style={s.item} onPress={() => setBiller(b)}><Avatar name={b.name} size={38} /><Text style={{ flex: 1, fontWeight: '700', color: C.ink }}>{b.name}</Text><Text style={{ color: C.muted, fontSize: 20 }}>›</Text></Pressable>
-        ))}
-        <Pressable onPress={() => setCat(null)}><Text style={s.link}>← All categories</Text></Pressable>
-      </Card>
-    </Screen>
-  );
+  if (cat) {
+    const [ic, fg, bg] = CAT[cat] || ['receipt', C.ink, '#EEF0F6'];
+    const list = billers.filter((b) => b.category === cat);
+    return (
+      <Screen>
+        <Pressable onPress={() => setCat(null)} style={st.back}><Icon name="chevron-back" size={18} color={C.sky} /><T v="smB" color={C.sky}>All categories</T></Pressable>
+        <T v="h1" style={{ marginBottom: 12 }}>{cat}</T>
+        <Card style={{ paddingVertical: 4 }}>
+          {list.map((b, i) => <ListItem key={b.id} icon={ic} iconColor={fg} iconBg={bg} title={b.name} last={i === list.length - 1} onPress={() => setBiller(b)} />)}
+        </Card>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
-      <View style={s.tiles}>
-        {[...new Set(billers.map((b) => b.category))].map((c) => (
-          <Pressable key={c} style={s.tile} onPress={() => setCat(c)}><Text style={{ fontSize: 28 }}>{ICON[c] || '🧾'}</Text><Text style={s.tileT}>{c}</Text></Pressable>
-        ))}
+      <Muted style={{ marginBottom: 14 }}>Choose a category. Bills are paid instantly and free of charge.</Muted>
+      <View style={st.tiles}>
+        {[...new Set(billers.map((b) => b.category))].map((c) => {
+          const [ic, fg, bg] = CAT[c] || ['receipt', C.ink, '#EEF0F6'];
+          return (
+            <Pressable key={c} onPress={() => { tap(); setCat(c); }} style={({ pressed }) => [st.tile, { width: tileW }, pressed && { opacity: 0.7 }]}>
+              <IconTile name={ic} color={fg} bg={bg} size={50} />
+              <T v="smB" center numberOfLines={2} style={{ fontFamily: F.b }}>{c}</T>
+            </Pressable>
+          );
+        })}
       </View>
     </Screen>
   );
 }
 
-const s = StyleSheet.create({
-  t: { fontSize: 18, fontWeight: '800', color: C.ink, marginBottom: 12 },
-  amt: { fontSize: 34, fontWeight: '800', textAlign: 'center', marginVertical: 16, color: C.ink },
-  link: { color: C.sky, fontWeight: '700', marginTop: 14 },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line },
+const st = StyleSheet.create({
+  amtBox: { alignItems: 'center', backgroundColor: C.bg, borderRadius: 18, paddingVertical: 18, marginTop: 18, gap: 2 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: 6 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  tile: { width: '47.5%', backgroundColor: '#fff', borderRadius: 20, paddingVertical: 24, alignItems: 'center', gap: 8 },
-  tileT: { fontWeight: '700', color: C.ink, textAlign: 'center' },
+  tile: { backgroundColor: '#fff', borderRadius: 22, paddingVertical: 20, paddingHorizontal: 8, alignItems: 'center', gap: 10, shadowColor: '#0B1530', shadowOpacity: 0.05, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
 });
