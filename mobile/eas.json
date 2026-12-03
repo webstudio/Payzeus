@@ -1,0 +1,17 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
+  "build": {
+    "demo-apk": {
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_DEMO": "1" }
+    },
+    "preview": {
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_API_URL": "https://api.payzeus.pk/api" }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "env": { "EXPO_PUBLIC_API_URL": "https://api.payzeus.pk/api" }
+    }
+  }
+}

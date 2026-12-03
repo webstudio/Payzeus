@@ -1,0 +1,62 @@
+{
+  "expo": {
+    "name": "PayZeus",
+    "slug": "payzeus",
+    "scheme": "payzeus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1530"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "pk.payzeus.app",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID to unlock PayZeus and approve payments.",
+        "NSCameraUsageDescription": "Scan payment QR codes and take photos of your CNIC and a selfie for verification.",
+        "NSPhotoLibraryUsageDescription": "Upload photos of your CNIC for verification."
+      }
+    },
+    "android": {
+      "package": "pk.payzeus.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1530"
+      },
+      "versionCode": 1,
+      "permissions": [
+        "CAMERA",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use Face ID to unlock PayZeus and approve payments."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan payment QR codes and take photos for identity verification."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Upload photos of your CNIC for verification."
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "http://192.168.1.10:4000/api"
+    }
+  }
+}
